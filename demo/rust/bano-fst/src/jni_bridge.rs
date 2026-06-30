@@ -12,8 +12,9 @@
 use jni::objects::{JClass, JString};
 use jni::sys::{jint, jlong, jstring};
 use jni::JNIEnv;
+use serde_json::to_string;
 
-use crate::index::{hits_to_json, Index};
+use crate::index::Index;
 
 /// Ouvre l'index (dossier passé en String). Renvoie un handle (>0) ou 0 si échec.
 #[no_mangle]
@@ -53,8 +54,13 @@ pub extern "system" fn Java_com_example_bano_BanoFst_nativeSearch(
         Err(_) => String::new(),
     };
 
-    let hits = index.search(&query, limit.max(0) as usize).unwrap_or_default();
-    let json = hits_to_json(&hits);
+    let hits = index
+        .search(&query, limit.max(0) as usize)
+        .unwrap_or_default();
+
+    let Ok(json) = to_string(&hits) else {
+        return std::ptr::null_mut();
+    };
 
     match env.new_string(json) {
         Ok(s) => s.into_raw(),

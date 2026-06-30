@@ -13,6 +13,7 @@ use std::path::Path;
 use fst::automaton::{Automaton, Levenshtein, Str};
 use fst::{IntoStreamer, Map, Streamer};
 use memmap2::Mmap;
+use serde::Serialize;
 
 use crate::normalize::tokenize;
 
@@ -34,7 +35,7 @@ macro_rules! dbgln {
 }
 
 /// Un résultat de recherche : score + triplet d'adresse (avec accents d'origine).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Hit {
     pub score: f32,
     pub voie: String,
@@ -146,40 +147,6 @@ impl Index {
     }
 }
 
-/// Sérialise des `Hit` en JSON (sans dépendance externe). On échappe les
-/// guillemets et antislashs présents dans les champs texte.
-pub fn hits_to_json(hits: &[Hit]) -> String {
-    fn esc(s: &str) -> String {
-        let mut out = String::with_capacity(s.len() + 2);
-        for c in s.chars() {
-            match c {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                _ => out.push(c),
-            }
-        }
-        out
-    }
-    let mut out = String::from("[");
-    for (i, h) in hits.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "{{\"score\":{:.3},\"voie\":\"{}\",\"cp\":\"{}\",\"ville\":\"{}\"}}",
-            h.score,
-            esc(&h.voie),
-            esc(&h.cp),
-            esc(&h.ville)
-        ));
-    }
-    out.push(']');
-    out
-}
-
 fn map_file(path: std::path::PathBuf) -> Result<Mmap, Box<dyn Error>> {
     let f = File::open(path)?;
     let m = unsafe { Mmap::map(&f)? };
@@ -248,6 +215,8 @@ fn collect<A: Automaton>(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::to_string;
+
     use super::*;
 
     #[test]
@@ -258,15 +227,14 @@ mod tests {
             cp: "01000".to_string(),
             ville: "Bourg-en-Bresse".to_string(),
         }];
-        let json = hits_to_json(&hits);
         assert_eq!(
-            json,
-            "[{\"score\":2.000,\"voie\":\"Rue de l'\\\"Eglise\\\"\",\"cp\":\"01000\",\"ville\":\"Bourg-en-Bresse\"}]"
+            to_string(&hits).unwrap(),
+            "[{\"score\":2.0,\"voie\":\"Rue de l'\\\"Eglise\\\"\",\"cp\":\"01000\",\"ville\":\"Bourg-en-Bresse\"}]"
         );
     }
 
     #[test]
     fn json_vide() {
-        assert_eq!(hits_to_json(&[]), "[]");
+        assert_eq!(to_string(&[] as &[Hit]).unwrap(), "[]");
     }
 }
